@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#ffebea">
+<meta name="description" content="按住糖霜，听见第一声咔嚓。可以用指尖揉捏的六款脆皮捏捏。">
+<title>脆皮捏捏乐</title>
+<link rel="icon" type="image/svg+xml" href="art/mark.svg">
+<script>
+  if(location.hash==='#egg'||new URLSearchParams(location.search).get('flavor')==='egg'){
+    document.documentElement.dataset.start='egg';
+  }
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+<header>
+  <h1><img src="art/mark.svg" alt=""><span>脆皮</span><span>捏捏乐</span></h1>
+  <nav aria-label="设置">
+    <button id="gravity" class="circle" type="button" aria-label="重力感应" title="开启重力感应" aria-pressed="false" hidden>
+      <svg viewBox="0 0 26 26" aria-hidden="true">
+        <circle cx="13" cy="13" r="10.7" stroke-width="1.8"/>
+        <path d="M5.8 12.8h1.4m11.6 0h1.4M13 5.7v1.1" stroke-width="1.45" opacity=".65"/>
+        <g id="levelBall" transform="translate(0 4.8)">
+          <circle cx="13" cy="13" r="4.2" fill="currentColor" stroke="none"/>
+          <circle cx="11.8" cy="11.5" r="1.15" fill="white" stroke="none"/>
+        </g>
+      </svg>
+      <span>重力</span>
+    </button>
+    <button id="sound" class="circle" aria-label="声音" aria-pressed="true" title="声音">
+      <svg viewBox="0 0 24 24"><path d="M11.2 4.9a.85.85 0 0 0-1.44-.65L5.58 7.9H3.4A1.45 1.45 0 0 0 2 9.4v5.2A1.45 1.45 0 0 0 3.4 16h2.18l4.18 3.75a.85.85 0 0 0 1.44-.65z" fill="currentColor" stroke-width="1.3"/><path class="on" d="M15 8.5a5 5 0 0 1 0 7M18.1 5.4a9.2 9.2 0 0 1 0 13.2"/><path class="off" d="m16 9 6 6m0-6-6 6"/></svg>
+    </button>
+    <button id="help" class="circle" aria-label="怎么玩" title="怎么玩">
+      <svg viewBox="0 0 24 24" stroke-width="2.25"><circle cx="12" cy="12" r="9"/><path d="M9.36 9a2.76 2.76 0 1 1 4.58 2.48C12.7 12.5 12 12.4 12 13.8"/><circle cx="12" cy="16.75" r="1.14" fill="currentColor" stroke="none"/></svg>
+    </button>
+  </nav>
+</header>
+<section id="play">
+  <div id="scene">
+    <svg id="accents" viewBox="0 0 600 490" fill="none" aria-hidden="true">
+      <defs>
+        <path id="star" d="M0 -23Q2 -6 8 -4L18 -1Q22 0 18 2C4 5 4 7 1 23Q0 28 -2 22C-5 5 -5 5 -19 2Q-23 0 -19 -1Q-3 -4 -2 -23Q0 -29 0 -23Z"/>
+      </defs>
+      <g fill="#ffbf4c"><use href="#star" transform="translate(10 109) rotate(-13) scale(.91)"/><use href="#star" transform="translate(584 336) rotate(11) scale(.78)"/></g>
+      <g fill="#fff"><use href="#star" transform="translate(-19 147) rotate(9) scale(.51)"/><use href="#star" transform="translate(561 52) rotate(12) scale(.82)"/><use href="#star" transform="translate(58 360) rotate(-11) scale(.56)"/><use href="#star" transform="translate(612 302) scale(.45)"/></g>
+      <g stroke="currentColor" stroke-linecap="round" stroke-width="8">
+        <path d="M497 42l8-24m11 39 19-14M527 76l19-1"/>
+      </g>
+    </svg>
+    <div id="shade"></div>
+    <div id="object">
+      <div id="inside">
+      <img id="first" alt="">
+      <script>document.getElementById("first").src=document.documentElement.dataset.start==="egg"?"art/shell5.webp":"art/shell0.webp"</script>
+      <canvas id="surface" aria-hidden="true"></canvas>
+      <canvas id="details" aria-hidden="true"></canvas>
+      </div>
+      <img id="wrapper" src="art/cellophane.webp" decoding="async" alt="" draggable="false">
+    </div>
+    <div id="target" role="button" tabindex="0" aria-label="按住捏碎草莓奶霜，滑动揉捏"></div>
+  </div>
+  <div id="tip" role="status">
+    <svg id="finger" viewBox="0 0 28 28" aria-hidden="true"><path d="M7.4 12.6V8.4a5.2 5.2 0 1 1 10.4 0"/><path d="M10.3 17.8V8.5c0-2.8 4.15-2.8 4.15 0v6-1.4c0-2.2 3.8-2.2 3.8 0v1.55-1c0-1.95 3.55-1.7 3.55.55v1.35c.4-1.85 3.25-1.56 3.25.6 0 5.9-1.1 9.5-6.6 9.5h-3.6c-3.5 0-5.1-2-6.9-4.2L5.3 18.1c-1.75-2.15.72-4.4 2.65-2.65Z" fill="#fff9f3"/><path d="m4 4.7-2-1.6m17.5-.6 1-1.5"/></svg>
+    <span id="hint">按住捏碎，滑动揉一揉</span>
+  </div>
+</section>
+<footer>
+  <div id="tray" aria-label="口味与重置" role="group">
+    <div id="flavors" role="group" aria-label="选择口味"></div>
+    <div class="divider"></div>
+    <button id="reset" title="恢复完整的脆皮" aria-label="重新来一颗">
+      <span class="restart"><svg viewBox="0 0 24 24" stroke-width="2.4"><path d="M3.55 10a8.6 8.6 0 1 1 .95 6M3.5 4.9V10h5.2"/></svg></span>
+      <span>再来<span class="wide">一颗</span></span>
+    </button>
+  </div>
+</footer>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <button id="close" class="circle" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <h2 id="guide-title">怎么捏？</h2>
+  <p><b>按住</b>指尖下的脆皮会先凹下去，再咔嚓裂开。</p>
+  <p><b>滑动</b>揉开碎片，松手看软芯慢慢回弹。</p>
+  <p><b>双指</b>从两侧往中间捏，或者把团子往外拉。</p>
+  <p><b>咸鸭蛋</b>隔袋捏破蛋壳，把袋底的蛋黄推回蛋白里。来回揉，黄白两色就会混在一起。</p>
+  <p><b>重力</b>选咸鸭蛋，点右上角「重力」并允许运动访问。手机哪边低，馅料就往哪边流。平放可停住。没有感应时，按住「重力」拖动也能控制流向。</p>
+  <div class="settings">
+    <strong>脆皮硬度</strong>
+    <div id="levels" role="group" aria-label="脆皮硬度"><button>薄脆</button><button aria-pressed="true">适中</button><button>厚脆</button></div>
+    <div id="vibrow" hidden><label for="vibrate">触感反馈</label><input type="checkbox" id="vibrate" checked></div>
+  </div>
+  <p id="keys">键盘可用空格键按压，方向键揉捏，R 键重置。</p>
+  <button id="done">开始捏捏</button>
+</dialog>
+<script src="foley.js"></script>
+<script src="fractures.js"></script>
+<script src="renderer.js"></script>
+<script src="yolk.js"></script>
+<script src="tilt.js"></script>
+<script src="pouch.js"></script>
+<script src="app.js"></script>
+</body></html>
