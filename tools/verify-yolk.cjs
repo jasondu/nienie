@@ -12,7 +12,7 @@ function tick(o,fs,n=1,rate=60){
 function stats(o){
  let pigment=0,mix=0,h=0,corner=0;
  for(const p of o.particles){
-   assert(Math.abs(p.x)<=1.2571&&Math.abs(p.y)<=1.1081);
+   assert(Math.abs(p.x)<=1.1021&&Math.abs(p.y)<=.9791);
    assert(p.c>=0&&p.c<=1);pigment+=p.c;h+=p.c*p.y;
    mix+=4*p.c*(1-p.c);corner+=p.y>.91?p.c:0;
  }

@@ -153,7 +153,8 @@ class Mesh {
   }
   // A damped displacement field. The annulus takes up the volume of the
   // indentation. An edge squeeze pushes the rim inward instead of denting air.
-  step(dt,fingers,pinch,feel){
+  step(dt,fingers,pinch,feel,egg=false){
+    this.egg=egg;
     const a=this.nodes,active=fingers.length>0;
     const vel=active?35:11.7/feel;
     const k=vel*vel, drag=vel*(active?1.68:1.51);
@@ -175,6 +176,22 @@ class Mesh {
         const f=fingers[j],r=x-f.ax,h=y-f.ay,d=r*r+.78*h*h;
         const near=Math.exp(-6.2*d),wide=Math.exp(-2.26*d);
         const squeeze=f.force*inv;
+        if(egg){
+          // The sealed film draws the pad into an oblique fold. Its long
+          // axis follows the press. Let the pressure escape after the pop.
+          const load=squeeze*(f.snapped ? .24 : 1),u=r+.79*h,v=h-.79*r;
+          const groove=u+.36*v*v;
+          const tip=Math.exp(-48*groove*groove-6.3*v*v);
+          const palm=Math.exp(-6.1*u*u-2.9*v*v);
+          const carry=inv*(.65*near+.35*wide)*(f.snapped ? .35 : 1);
+          const bulge=load*(.26*palm-.065*wide);
+          // Spread out the volume under the pad and compress the outer
+          // edge, without sliding the deepest point away from the finger.
+          dx+=f.tx*carry+r*bulge+load*(.09*r-.21*f.ax*(wide-near));
+          dy+=f.ty*carry+h*bulge+load*(-.051*h-.17*f.ay*(wide-near));
+          z+=load*(.076*wide-.234*palm-.286*tip);
+          continue;
+        }
         const push=(.50*near-.09*wide)*squeeze;
         const side=squeeze*wide*.315,carry=(wide*.51+near*.49)*inv;
         dx+=f.tx*carry+r*push-f.ax*side +squeeze*x*.083;
@@ -197,9 +214,14 @@ class Mesh {
       const norm=1/Math.sqrt(1+qx*qx+qy*qy);
       const lit=(.54*qx+.86*qy)*norm;
       const occl=Math.min(0,p.z);
-      p.l=Math.max(.44,1+lit*.39+.49*occl-(1-norm)*.18);
       const reflection=Math.exp(-6*((qx-.4)**2+(qy-.52)**2));
-      p.b=.19*reflection*(1-norm)*2.7+Math.min(0,lit)*.037;
+      if(egg){
+        p.l=Math.max(.46,1+.28*lit+.72*occl-.054*(1-norm));
+        p.b=.095*reflection*(1-norm);
+      }else{
+        p.l=Math.max(.44,1+lit*.39+.49*occl-(1-norm)*.18);
+        p.b=.19*reflection*(1-norm)*2.7+Math.min(0,lit)*.037;
+      }
       p.sx=p.x+p.dx;p.sy=p.y+p.dy;
     }
     return max;
@@ -280,12 +302,21 @@ class Mesh {
     }
   }
   draw(shards,art){
-    this.ptr=0;this.gelNormals(shards);
+    this.ptr=0;
     const p=this.nodes;
+    // The duck egg splits locally at the vent, not along every Voronoi
+    // edge. Keep full grid resolution for the moving crease and its normals.
+    if(this.egg){
+      for(const q of p){q.gelLight=q.l;q.gelShine=q.b;}
+    }else this.gelNormals(shards);
     for(let y=0;y<N;y++)for(let x=0;x<N;x++){
       let i=x+y*L;
       this.put(p[i]);this.put(p[i+1]);this.put(p[i+L]);
       this.put(p[i+L]);this.put(p[i+1]);this.put(p[i+L+1]);
+    }
+    if(this.egg){
+      this.screen.paint(this.stream,0,this.ptr,art.shell,art.shell);
+      return;
     }
     const base=this.ptr;
     for(const s of shards){
