@@ -1,4 +1,4 @@
-/* Close-mic procedural foley. No samples, network, or continuous audio loops. */
+/* Close-mic procedural foley. Synthesized locally, with no network requests. */
 (() => {
   'use strict';
   const R = Math.random;
@@ -10,13 +10,82 @@
                     [0.96, 1.12, 1.07], [0.70, 0.90, 1.15], [1.19, 1.32, 1.29]];
   let texture = textures[0], ctx, bus, muted = false;
   const last = Object.create(null);
-  function unlock() {
-    if (muted) return;
+  const nav = window.navigator || {};
+  const appleTouch = /iPhone|iPad|iPod/.test(nav.userAgent + ' ' + nav.platform) ||
+    (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+  let session, priorType, bridge, idleTimer, unlockTimer, attempt = 0;
+
+  // Only take the media route from a user gesture, before creating Web Audio.
+  // iOS otherwise defaults game effects to the ringer's ambient session.
+  function mediaRoute() {
+    if (!appleTouch) return;
     try {
+      const audio = nav.audioSession;
+      if (audio && 'type' in audio) {
+        if (audio.type === 'playback') return;
+        const old = audio.type;
+        audio.type = 'playback';
+        if (audio.type === 'playback') {
+          session = audio;
+          priorType = old;
+          return;
+        }
+      }
+    } catch (_) { /* Some embedded views expose a read-only AudioSession. */ }
+
+    // Older iOS: keep the media channel open only while sounds are active.
+    // Inline 250 ms mono PCM silence (8 kHz, 16-bit). The actual effects
+    // still go through the low-latency Web Audio mixer.
+    if (!bridge) {
+      const wav = 'UklGRsQPAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAPAAAA' +
+        'A'.repeat(5332);
+      bridge = new window.Audio('data:audio/wav;base64,' + wav);
+      bridge.loop = true;
+      bridge.playsInline = true;
+    }
+    keepBridge();
+    return bridge.play();
+  }
+  function keepBridge() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => bridge?.pause(), 1200);
+  }
+
+  // Closing also discards any voices queued while Safari was suspended.
+  function stop() {
+    ++attempt;
+    clearTimeout(unlockTimer);
+    clearTimeout(idleTimer);
+    if (bridge) { bridge.pause(); bridge = null; }
+    if (ctx) {
+      try { bus?.disconnect?.(); ctx.close?.()?.catch(() => {}); } catch (_) {}
+      ctx = bus = null;
+    }
+    if (session) {
+      try { if (session.type === 'playback') session.type = priorType; } catch (_) {}
+      session = null;
+    }
+  }
+
+  function unlock(pointerDown = false) {
+    if (muted || window.document?.hidden) return;
+    const id = ++attempt;
+    clearTimeout(unlockTimer);
+    function blocked() {
+      if (id !== attempt || muted) return;
+      // Touch down can precede user activation. Retry in pointerup before
+      // asking the player to tap the speaker. Do not persist a failed start.
+      if (pointerDown) return;
+      mute(true);
+      window.foley.onBlocked?.();
+    }
+    try {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return blocked();
+      const media = mediaRoute()?.catch(blocked);
       if (!ctx || ctx.state === 'closed') {
-        const Context = window.AudioContext || window.webkitAudioContext;
-        if (!Context) return;
-        ctx = new Context({ latencyHint: 'interactive' });
+        try { ctx = new Context({ latencyHint: 'interactive' }); }
+        catch (_) { ctx = new Context(); }
         bus = ctx.createGain();
         const limit = ctx.createDynamicsCompressor();
         limit.threshold.value = -11;
@@ -27,24 +96,29 @@
         bus.connect(limit);
         limit.connect(ctx.destination);
         for (const k in last) delete last[k];
-        // Prime the output in the original touch handler, even before a crack.
         const prime = ctx.createBufferSource();
         prime.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
         prime.connect(bus);
         prime.start();
       }
-      if (ctx.state !== 'running') ctx.resume()?.catch(() => {});
-    } catch (_) { ctx = bus = null; }
+      if (ctx.state === 'running' && !media) return;
+      const resume = ctx.state === 'running' ? null : ctx.resume();
+      // A denied resume can remain pending indefinitely on mobile browsers.
+      if (!pointerDown) unlockTimer = setTimeout(blocked, 2000);
+      Promise.all([media, resume]).then(() => {
+        if (id !== attempt) return;
+        if (ctx.state === 'running') clearTimeout(unlockTimer);
+      }, blocked);
+    } catch (_) {
+      if (pointerDown) stop();
+      else blocked();
+    }
   }
 
   function mute(value) {
     muted = !!value;
-    if (ctx && bus && ctx.state !== 'closed') {
-      const t = ctx.currentTime;
-      bus.gain.cancelScheduledValues(t);
-      bus.gain.setTargetAtTime(muted ? 0 : 1, t, 0.004);
-    }
-    if (!muted) unlock();
+    if (muted) stop();
+    else unlock();
   }
 
   // A short, damped band of noise. An abrupt attack models a fracture;
@@ -235,6 +309,7 @@
     const t = ctx.currentTime;
     if ((t-last[kind])*1000 < gap) return;
     last[kind] = t;
+    if (bridge && !bridge.paused) keepBridge();
     const s = unit(amount);
     try {
       const buffer = ctx.createBuffer(1, Math.ceil(length*ms), rate);
@@ -262,7 +337,7 @@
   }
 
   window.foley = {
-    unlock, mute,
+    unlock, mute, stop,
     flavor(index) { texture = textures[index] || textures[0]; },
     crack(strength=1,pan=0) {
       play('crack',strength,pan,39,252,0.96,(x,s) => shell(x,s,true));
