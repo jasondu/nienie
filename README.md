@@ -2,7 +2,7 @@
 
 脆皮捏捏乐是一款手机和电脑都能玩的网页玩具。按住捏碎外壳，松手看软芯回弹。可以选草莓、布丁、抹茶、蓝莓、巧克力和咸鸭蛋。
 
-[开始玩](https://jasondu.github.io/nienie/) · [直接捏咸鸭蛋](https://jasondu.github.io/nienie/?flavor=egg)
+[开始玩](https://nienie.wxa.net.cn/) · [直接捏咸鸭蛋](https://nienie.wxa.net.cn/?flavor=egg)
 
 ## 袋装咸鸭蛋
 
@@ -36,4 +36,4 @@ node tools/verify-tilt.cjs
 
 ## GitHub Pages
 
-`main` 保存源码和测试。发布时将 `dist/` 里的文件及子目录原样放入 `gh-pages` 分支根目录，包含 `.nojekyll`。线上入口是 `/nienie/`。
+`main` 保存源码和测试。发布时将 `dist/` 里的文件及子目录原样放入 `gh-pages` 分支根目录，保留 `.nojekyll` 和 `CNAME`。`CNAME` 指定自定义域名 `nienie.wxa.net.cn`，应用部署在域名根目录。
