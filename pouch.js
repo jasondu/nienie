@@ -22,11 +22,11 @@ function fold(c,x,y,theta,l,w,p,slope){
 window.glossPouch=function(c,layer,filling,pressure){
  const x=filling.filmX,y=filling.filmY;
  layer.style.transform='translate('+(x*.068*100)+'%,'+(y*.058*100)+'%) skew('+(x*6.7)+'deg,'+(y*4.1)+'deg) scale('+(1+.006*pressure)+','+(1-.004*pressure)+')';
- if(!filling.points.length)return;
+ if(!filling.opened||!filling.points.length)return;
  c.save();
- c.beginPath();c.roundRect(-1.318,-1.164,2.636,2.328,.11);c.clip();
+ c.beginPath();c.roundRect(-1.164,-1.034,2.328,2.068,.11);c.clip();
  for(const f of filling.points){
-   const sx=f.x,sy=f.y,p=f.press;
+   const sx=f.x,sy=f.y,p=f.press*.57;
    const a=Math.atan2(sy,sx);
    const radius=.091+p*.1;
    c.save();c.translate(sx,sy);c.scale(1,.89);
@@ -39,8 +39,8 @@ window.glossPouch=function(c,layer,filling,pressure){
    c.lineCap='round';c.beginPath();
    c.arc(0,0,radius, .21,1.68);
    c.lineWidth=.017;c.strokeStyle='rgba(255,255,255,'+p*.32+')';c.stroke();
-   for(let i=0;i<13;i++){
-     const dir=a+i*tau/13+.163*Math.sin(i*12.2+sy*.6);
+   for(let i=0;i<8;i++){
+     const dir=a+i*tau/8+.163*Math.sin(i*12.2+sy*.6);
      const len=(.36+.19*Math.cos(i*7.47+a*.3))*(.97+p*.3);
      const d=radius*(.76+.27*Math.cos(i*6.97));
      fold(c,d*Math.cos(dir),d*Math.sin(dir),dir,len,.017+.01*Math.cos(i*8.4),p*(.49+.26*Math.cos(dir*3.15)),.061*Math.cos(i*7.3+sx));

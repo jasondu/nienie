@@ -5,7 +5,29 @@
 const min=Math.min, max=Math.max, exp=Math.exp, sqrt=Math.sqrt, abs=Math.abs;
 const clamp=(x,a=0,b=1)=>min(b,max(a,x)), rand=(a,b)=>a+Math.random()*(b-a);
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
-const X=1.257, Y=1.108, WHITE=506, GOLD=214, GRID=24, H=.133;
+// Distances are measured in half the egg's width/height. The inner
+// edge of the film is the collider plus the reconstructed surface radius.
+const X=1.102, Y=.979, WHITE=506, GOLD=214, GRID=24, H=.133;
+// Highlights from a large window, plus fine threads entrained between
+// the white and oil. The phase is transported by the concentration field.
+const striation=new Float32Array(1024);
+for(let i=0;i<1024;i++){
+ const a=i*Math.PI*2/1024;
+ striation[i]=.51*Math.sin(a*4)+.24*Math.sin(a*7)+.14*Math.sin(a*13)+.11*Math.sin(a*21);
+}
+const POUR=158, ALBUMEN=86;
+// A crack in the shell guides the outflow until motion peels it away.
+// Integrate the widening cross-section, so equal volumes occupy equal
+// areas as the narrow neck fans into a pool against the heat seal.
+function lamina(order,count,side=0){
+ const u=1-(order+.5)/count;
+ let s=sqrt(u);
+ for(let i=0;i<4;i++){
+   const a=s*s,b=a*a;
+   s=clamp(s-(.316*s+.188*a+.186*b+.31*b*s-u)/(.316+.376*s+.744*a*s+1.55*b));
+ }
+ return {end:s,lane:(order*.61803398875+.241)%1,side,free:0};
+}
 const ellipse=(c,x,y,w,h,color)=>{
  c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,0,0,Math.PI*2);c.fill();
 };
@@ -28,7 +50,7 @@ class SaltedYolk {
  reset(){
    this.particles=[];this.vents=[];this.pieces=[];this.points=[];
    this.time=this.quiet=this.whites=this.gold=this.work=this.mixed=0;
-   this.lastDrop=-2;this.dirty=true;this.resting=false;
+   this.released=0;this.lastDrop=-2;this.dirty=true;this.resting=false;
    this.gx=this.targetX;this.gy=this.targetY;
    this.filmX=this.filmY=0;
    // Reserve material throughout the egg. It is freed progressively as
@@ -60,37 +82,45 @@ class SaltedYolk {
  puncture(f){
    if(f.vent||this.loose)return;
    let x=f.ax*.93,y=f.ay*.91+.041;
-   if(abs(x)<.22&&abs(y)<.175)y=.124+y*.45;
+   if(abs(x)<.40&&abs(y)<.37){
+     const center=1-smooth(Math.hypot(x,y)/.48);
+     x+=center*(x<-.06?-.19:.19);y+=center*.213;
+   }
    const length=Math.hypot(x,y);
    if(length>.824){x*=.824/length;y*=.824/length;}
    const near=this.vents.find(v=>Math.hypot(x-v.x,y-v.y)<.34);
    const v=near||{x,y,age:-.11,remain:0,carry:0,load:0,dir:x<0?-1:1};
    if(this.opened)this.work+=near ? .19 : .255;
    if(!near)this.vents.push(v);
-   v.remain+=near?16:this.vents.length===1?76:41;
+   v.remain+=near?16:this.vents.length===1?POUR:41;
    if(near&&this.gold<GOLD)foley.yolk(.45,x);
    f.vent=v;this.quiet=0;
  }
- create(x,y,u,v,col,stick=0){
-   const p={x,y,u,v,preX:x,preY:y,c:col,stick,originX:x,originY:y,age:0,
-     contact:0,seed:Math.random(),bubble:Math.random()<.115?rand(.005,.016):0};
+ create(x,y,u,v,col){
+   const p={x,y,u,v,preX:x,preY:y,c:col,age:0,
+     contact:0,seed:Math.random(),bubble:Math.random()<.043?rand(.013,.049):0,flow:null};
    wall(p);this.particles.push(p);
    if(col===1)this.gold++;else this.whites++;
    return p;
  }
  emit(v,n){
-   const at=this.point(v.x,v.y);
    for(let i=0;i<n&&this.gold<GOLD;i++){
-     const a=rand(-3.14,3.14),d=rand(.024,.144);
-     const ox=Math.cos(a)*d,oy=Math.sin(a)*d*.88;
-     const cling=Math.random()<.34;
-     const jet=rand(.2,.91);
-     this.create(at.x+ox,at.y+oy,ox*3+v.dir*rand(.09,.32)+jet*this.gx,oy*3+jet*this.gy,1,cling?1:0);
+     const lane=rand(-.101,.101),offset=rand(-.035,.035);
+     const jet=rand(.8,1.5);
+     const p=this.create(v.x+lane,v.y+offset,lane*1.3+.36*v.dir+jet*this.gx,jet*this.gy,1);
+     if(v===this.vents[0]&&!this.stirred)
+       p.flow=lamina((this.gold-1)%POUR,POUR);
    }
  }
  releaseWhite(count){
    const v=this.vents[this.vents.length-1];
    for(let i=0;i<count&&this.whites<WHITE;i++){
+     if(this.whites<ALBUMEN&&!this.stirred){
+       const side=this.whites%5===2?1:-1;
+       const p=this.create(v.x+v.dir*side*.133,v.y+rand(0,.07),.32*side*v.dir+.9*this.gx,1.2*this.gy,0);
+       p.flow=lamina(this.whites-1,ALBUMEN,side);
+       continue;
+     }
      const src=this.reservoir[this.whites];
      const phase=smooth((this.whites/WHITE)/.39);
      const x=src.x*(.43+.57*phase)+v.x*(1-phase)*.71;
@@ -148,7 +178,8 @@ class SaltedYolk {
    this.gy+=(this.targetY-this.gy)*ease;
    const gx=this.gx,gy=this.gy,steep=Math.hypot(gx,gy);
    const moving=this.tilted;
-   const pullX=moving?gx*1.15:gx; // The egg is taller than it is wide.
+   if(moving)this.released=min(1,this.released+t*steep*2.9);
+   const pullX=moving?gx*1.1:gx; // The egg is taller than it is wide.
    let drift=0;
    // Once free of the shell, the sticky white holds the mass together.
    // The centre follows the contents, so folds never reset the bag.
@@ -163,13 +194,31 @@ class SaltedYolk {
      const oil=p.c;
      const drag=1/(1+t*(moving?6.9-2.45*oil:8.6-4.1*oil));
      p.u*=drag;p.v*=drag;
-     if(p.stick>.01){
-       if(moving&&p.age>.34)p.stick=max(0,p.stick-t*steep*1.12);
-       const lock=p.stick*(1-loose);
-       p.u+=(p.originX-p.x)*46*t*lock;
-       p.v+=(p.originY-p.y)*46*t*lock;
+     // The lip and the film trap a thin layer. Only material still
+     // touching the channel is steered by its local tangent. Touch and
+     // tilt release that adhesion irreversibly, preserving momentum.
+     let bound=0;
+     const flow=p.flow;
+     if(flow){
+       bound=1-smooth(max(flow.free+this.released,(this.work-.22)/.64));
+       if(bound>0){
+         const v=this.vents[0], dir=v.dir;
+         const span=Y-v.y, s=min(flow.end,(1.52*p.age+.018)/span);
+         const s2=s*s,s4=s2*s2;
+         const center=abs(v.x)+min(.325,.44*span)*(2*s-s2);
+         const left=center-.103-.07*s-1.17*s4;
+         const right=min(X,center+.106+.173*s+.5*s2*s);
+         let x=left+(right-left)*flow.lane;
+         if(flow.side<0)x=left-flow.lane*(.035+1.03*s2);
+         if(flow.side>0)x=right+flow.lane*(.026+.31*s2);
+         const y=v.y+s*span-(1-s)*.41*(x-center);
+         const dx=dir*clamp(x,-X,X)-p.x,dy=y-p.y;
+         const k=bound*t*215;
+         p.u+=(dx-0.072*p.u)*k;
+         p.v+=(dy-0.072*p.v)*k;
+       }else p.flow=null;
      }
-     const grav=(moving?3.66+4.04*oil:.74+3.86*oil)*(1-p.stick*(1-loose)*.93);
+     const grav=(moving?3.66+4.04*oil:.74+3.86*oil)*(1-bound*.91);
      p.u+=t*(pullX*grav+cohesion*(cx-p.x));
      p.v+=t*(gy*grav+cohesion*(cy-p.y));
      // A laterally compressed point displaces the contents away from the
@@ -188,7 +237,7 @@ class SaltedYolk {
        p.u+=dx*force*56*t+f.dx*grip*2.6/div;
        p.v+=dy*force*56*t+f.dy*grip*2.6/div;
        p.contact=max(p.contact,grip*min(4,.17+f.speed*1.38));
-       if(p.age>.26)p.stick=max(0,p.stick-grip*(f.travel*3.2/div+t*.62));
+       if(p.flow)p.flow.free+=grip*f.travel*4.7/div;
      }
      // Most of a drag translates material directly. Only a little of that
      // displacement becomes momentum, otherwise it flies to the seals.
@@ -220,7 +269,7 @@ class SaltedYolk {
    this.points.length=0;
    let travel=0,speed=0,held=0,filmX=0,filmY=0;
    for(const f of fingers){
-     const x=clamp(f.x??f.ax,-1.32,1.32),y=clamp(f.y??f.ay,-1.19,1.19);
+     const x=clamp(f.x??f.ax,-X-.06,X+.06),y=clamp(f.y??f.ay,-Y-.055,Y+.055);
      const ax=f.pouchX??f.originX??x,ay=f.pouchY??f.originY??y;
      const dx=x-ax,dy=y-ay,l=Math.hypot(dx,dy),s=min(9,l/dt);
      f.pouchX=x;f.pouchY=y;
@@ -257,7 +306,7 @@ class SaltedYolk {
        v.carry+=max(0,pressing)*dt*68;
        if(v.carry>1){const tick=v.carry|0;v.remain+=tick;v.carry-=tick;}
        if(v.remain>0){
-         const n=min(v.remain,max(1,Math.ceil((v.age<.24?230:83)*dt)));
+         const n=min(v.remain,max(1,Math.ceil((v.age<.31?204:110)*dt)));
          this.emit(v,n);v.remain-=n;feeding=true;
        }
      }
@@ -267,7 +316,7 @@ class SaltedYolk {
    const ratio=clamp((this.work-.11)/4.12);
    // A little white trails the first burst. Even before the first swipe,
    // both textures can run downhill without breaking the rest of the shell.
-   const trail=this.tilted?Math.floor(41*smooth((this.vents[0].age-.32)/.54)):0;
+   const trail=min(ALBUMEN,Math.floor(this.gold*ALBUMEN/POUR));
    const want=max(trail,Math.floor(WHITE*ratio));
    if(want>this.whites){
      this.releaseWhite(min(want-this.whites,Math.ceil(dt*390)));
@@ -294,16 +343,16 @@ class SaltedYolk {
    const field=this.surface;
    // Spend the frame on contact response first. Restore the fine highlights
    // once the liquid has settled, even if this phone had to downsample.
-   const limit=this.resting ? 182 : (field.budget||152);
+   const limit=this.resting ? 204 : min(field.budget||152,this.loose?118:152);
    if(field.resize(px,limit)||this.dirty){
      const start=performance.now();
-     field.build(this.particles,this.points);
+     field.build(this.particles,this.points,this);
      this.dirty=false;
      if(!this.resting){
        const cost=performance.now()-start;
        field.avg=field.avg===undefined ? cost : field.avg*.82+cost*.18;
-       if(++field.frames>=9&&field.avg>12&&limit>100){
-         field.budget=limit-26;field.frames=0;
+       if(++field.frames>=6&&field.avg>8.7&&limit>84){
+         field.budget=max(84,limit-26);field.frames=0;
        }
      }
    }
@@ -321,15 +370,26 @@ class SaltedYolk {
      c.strokeStyle='rgba(250,255,239,.76)';c.lineWidth=.15;c.stroke();c.restore();
    }
    for(const p of this.particles)if(p.bubble){
-     const s=p.bubble;
-     ellipse(c,p.x,p.y,s,s*.79,'rgba(143,84,16,.19)');
-     ellipse(c,p.x-s*.18,p.y-s*.25,s*.75,s*.55,'rgba(255,234,150,.51)');
-     ellipse(c,p.x-s*.39,p.y-s*.4,s*.4,s*.36,'rgba(255,255,245,.9)');
+     const s=p.bubble*1.04*smooth(p.age/.24);
+     if(s<.005||this.surface.opacityAt(p.x,p.y)<194)continue;
+     c.save();
+     c.translate(p.x,p.y);
+     c.rotate(-.46+p.seed*.39+p.u*.31);
+     c.scale(s,s*(.89-.22*clamp(abs(p.v))));
+     const halo=c.createRadialGradient(-.28,-.42,.05,0,0,1);
+     halo.addColorStop(0,'#8643005e');halo.addColorStop(.62,'#96330024');
+     halo.addColorStop(.87,'#ffcb6212');halo.addColorStop(1,'#fffae980');
+     ellipse(c,0,0,1,1,halo);
+     c.lineCap='round';c.lineWidth=.09;c.strokeStyle='#fffae8c0';
+     c.beginPath();c.arc(0,0,.96,3.08,5.8);c.stroke();
+     ellipse(c,-.31,-.48,.235,.164,'#fffef5');
+     ellipse(c,.30,.52,.164,.09,'#fff8d7e5');
+     c.restore();
    }
  }
 }
-// Reconstruct an unbroken surface from two kernels. A wider kernel makes
-// the contours of the gel smooth, the narrower one preserves marbling.
+// Interpolate volume and pigment separately to carry fine streaks through
+// the fluid, then shade the reconstructed height field at screen scale.
 class FillingSurface{
  resize(px,limit=182){
    const scale=Math.round(clamp(px/3,min(limit,124),limit));
@@ -339,84 +399,155 @@ class FillingSurface{
    const h=this.h=this.canvas.height=2*Math.ceil(scale*1.198);
    this.ctx=this.canvas.getContext('2d');
    this.frame=this.ctx.createImageData(w,h);
-   this.height=new Float32Array(w*h);this.weight=new Float32Array(w*h);
-   this.pigment=new Float32Array(w*h);
+   this.height=new Float32Array(w*h);this.oil=new Float32Array(w*h);
+   this.stride=Math.max(2,Math.floor(scale/49));
+   this.cols=Math.ceil(w/this.stride)+2;
+   const count=this.cols*(Math.ceil(h/this.stride)+2);
+   this.weight=new Float32Array(count);
+   this.pigment=new Float32Array(count);
    return true;
  }
- build(particles,contacts){
-   const {height:z,weight:d,pigment:m,scale:k,w,h}=this;
-   const px=this.frame.data;px.fill(0);z.fill(0);d.fill(0);m.fill(0);
-   // Accumulate a compact polynomial kernel in the bag's coordinate frame.
-   const rx=.154*k,ry=.14*k,i2=1/(rx*rx),j2=1/(ry*ry);
+ build(particles,contacts,egg){
+   const {height:z,oil,weight:d,pigment:m,scale:k,w,h,stride:r,cols}=this;
+   const px=this.frame.data;px.fill(0);d.fill(0);m.fill(0);
+   // Reconstruct the sheet on a fine physical grid. Computing the smooth
+   // volume kernels once per grid point leaves room for crisp, higher
+   // resolution reflections even while kneading on a phone.
+   const q=k/r,rx=.255*q,ry=.222*q,i2=1/(rx*rx),j2=1/(ry*ry);
+   const edge=m.length/cols-1;
+   let top=edge,bottom=0;
+   let cx=0,cy=0,volume=0;
    for(const p of particles){
-     const x0=w*.5+p.x*k,y0=h*.5+p.y*k,amt=p.c;
-     const mass=min(1,p.age*15+.22)*(.96-.09*amt);
-     const a=max(1,Math.ceil(x0-rx)),b=min(w-2,(x0+rx)|0);
-     const t=max(1,Math.ceil(y0-ry)),e=min(h-2,(y0+ry)|0);
+     const x0=(w*.5+p.x*k)/r,y0=(h*.5+p.y*k)/r,amt=p.c;
+     const mass=min(1,p.age*15+.22)*(.95-.15*amt);
+     const pool=amt*mass*(.04+smooth((p.y-.38)/.53));
+     cx+=p.x*pool;cy+=p.y*pool;volume+=pool;
+     const a=max(0,Math.ceil(x0-rx)),b=min(cols-1,(x0+rx)|0);
+     const t=max(0,Math.ceil(y0-ry)),e=min(edge,(y0+ry)|0);
+     top=min(t,top);bottom=max(e,bottom);
      for(let y=t;y<=e;y++){
        const h1=1-(y-y0)*(y-y0)*j2;
-       let idx=y*w+a;
+       let idx=y*cols+a;
        for(let x=a;x<=b;x++,idx++){
-         const q=h1-(x-x0)*(x-x0)*i2;
-         if(q<=0)continue;
-         const r=q*q*q*mass;
-         z[idx]+=r;
-         const weight=r*q*q*q*q;
-         d[idx]+=weight;m[idx]+=weight*amt;
+         const t=h1-(x-x0)*(x-x0)*i2;
+         if(t<=0)continue;
+         const f=t*t*t*mass;
+         d[idx]+=f;m[idx]+=f*amt;
        }
      }
    }
-   // A low dome, rim meniscus and wrinkles in the dense part of the filling.
-   for(let y=1;y<h-1;y++){
-     const yy=abs(y-h*.5)/k;
-     for(let x=1,i=y*w+1;x<w-1;x++,i++){
-       if(z[i]<.27){z[i]=0;continue;}
-       const side=min(1.319-abs(x-w*.5)/k,1.163-yy);
-       if(side<=0){z[i]=0;continue;}
-       const v=z[i]-.27;
-       z[i]=(.112*v/(.84+v)+.014*v)*min(1,sqrt(side*19));
+   const lo=max(1,(top-1)*r),hi=min(h-1,(bottom+1)*r);
+   cx=cx/max(.001,volume)+.04;
+   cy=cy/max(.001,volume)-.035;
+   const v=egg.vents[0];
+   const lip=(1-smooth((egg.work-.48)/.56))*clamp(1-egg.released);
+   z.fill(0);
+   for(let y=lo;y<hi;y++){
+     const yy=(y-h*.5)/k, sideY=Y+.055-abs(yy);
+     if(sideY<=0)continue;
+     const j=(y/r)|0,t=y/r-j;
+     const slit=lip*smooth(1-abs(yy-v.y)/.43);
+     let a=0,b=0,ds=0,ms=0;
+     for(let x=0,i=y*w,u=j*cols;x<w;x++,i++){
+       if(x%r===0){
+         a=d[u]+t*(d[u+cols]-d[u]);
+         b=m[u]+t*(m[u+cols]-m[u]);u++;
+         ds=(d[u]+t*(d[u+cols]-d[u])-a)/r;
+         ms=(m[u]+t*(m[u+cols]-m[u])-b)/r;
+       }else{a+=ds;b+=ms;}
+       if(a<1.15)continue;
+       const xx=(x-w*.5)/k,side=min(X+.062-abs(xx),sideY);
+       if(side<=0)continue;
+       const vol=a-1.15;
+       const c=clamp(b/a+slit*.35*smooth(1-abs(xx-v.x)/.385));
+       oil[i]=c;
+       // A transparent meniscus curls around the seal. The two liquids
+       // have different surface tensions and form a ridge at each fold.
+       const h0=.15*vol/(2.1+vol)+.0053*vol;
+       const fold=1+.22*c+.075*c*(1-c)*4;
+       const meniscus=clamp(side*10.1);
+       z[i]=h0*(1-.84*(1-meniscus)*(1-meniscus))*fold;
      }
    }
    for(const f of contacts){
      const x0=w*.5+f.x*k,y0=h*.5+f.y*k;
      const left=max(1,Math.ceil(x0-.42*k)),right=min(w-2,(x0+.42*k)|0);
-     const top=max(1,Math.ceil(y0-.37*k)),bottom=min(h-2,(y0+.37*k)|0);
+     const top=max(lo,Math.ceil(y0-.37*k)),bottom=min(hi-1,(y0+.37*k)|0);
      for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
        const u=(x-x0)/k,v=(y-y0)/k;
-       z[y*w+x]*=1-.79*f.press*exp(-22*u*u-28*v*v);
+       z[y*w+x]*=1-.74*f.press*exp(-22*u*u-28*v*v);
      }
    }
-   for(let i=w+1;i<z.length-w-1;i++){
-     const a=z[i];if(a<.001)continue;
-     const q=clamp(m[i]/max(.00001,d[i]));
-     const x=(z[i-1]-z[i+1])*.48*k,y=(z[i-w]-z[i+w])*.421*k;
-     const nz=1/sqrt(1+x*x+y*y),nx=x*nz,ny=y*nz;
-     const lit=clamp(.75*nz-.48*nx-.59*ny);
-     const rim=1-nz;
-     const thick=clamp(a*6.44);
-     const hot=clamp((q-.35)/.65);
-     const shade=.77+.23*lit;
-     const grain=((Math.imul(i^0x6b6b,1321103197)>>>13&255)/255-.5)*(4+9*(1-q));
-     // Intermediate concentrations are golden custard, pure oil is amber.
-     const base=1-.11*(1-thick);
-     let r=(254+3*q)*shade+grain+4*thick;
-     let g=(250-60*sqrt(q)-91*hot*thick-13*q)*shade+grain+6*lit;
-     let b=(238*(1-q)*(1-q)*(1-q)+5)*shade+grain;
-     const glint=max(0,1-((nx+.405)**2*8.4+(ny+.411)**2*19.8));
-     const strip=max(0,1-((nx-.51)**2*17+(ny+.48)**2*41));
-     const sky=max(0,1-((nx-.78)**2*18+(ny-.03)**2*4.8));
-     const shine=min(.97,(.48+.55*q)*(glint*glint*glint*.92+strip*strip*strip*.69+sky*sky*sky*.38+.32*rim*rim*rim));
-     r=r*base+(255-r*base)*shine;g=g*base+(255-g*base)*shine;b=b*base+(253-b*base)*shine;
-     const out=i*4;
-     px[out]=r;px[out+1]=g;px[out+2]=b;
-     px[out+3]=clamp(a*49)*(.93+.07*thick)*255;
+   for(let y=lo;y<hi;y++){
+     const dy=(y-h*.5)/k-v.y;
+     const yGlass=dy+v.y-cy;
+     const active=lip*smooth((.379-dy)*5.43);
+     for(let x=1,i=y*w+1;x<w-1;x++,i++){
+       const a=z[i];if(a<.001)continue;
+       const q=oil[i],dx=(x-w*.5)/k-v.x;
+       let aperture=1,shade=0;
+       // Clip the very first layer to the slanted mouth, not the pool
+       // below it. Once loose, the contents can pass over the crack.
+       if(active){
+         const rdx=dx-.35*v.dir*dy,along=dy+v.dir*.46*dx;
+         const across=abs(dx*v.dir-.55*dy);
+         const local=egg.vents.length===1?active:active*smooth((.15-dx*dx-dy*dy)*15);
+         aperture=1-local*(1-smooth((along-.033)*8)*smooth((.142+along*along*2.25-across)*24));
+         if(aperture<=0)continue;
+         shade=lip*max(0,1-rdx*rdx*5-along*along*8);
+       }
+       const row=r*w;
+       const sx=(z[i-r]-z[i+r])*(.49*k/r),sy=(z[i-row]-z[i+row])*(.43*k/r);
+       const nz=1/sqrt(1+sx*sx+sy*sy),nx=sx*nz,ny=sy*nz;
+       const lit=clamp(.65*nz-.57*nx-.51*ny),rim=1-nz;
+       const thick=clamp(a*5.2),border=4*q*(1-q);
+       const uv=(q*.68+.92*a+dx*.029+dy*.006);
+       const fiber=striation[(uv*1120|0)&1023];
+       const vein=striation[(uv*1810-94*dy+61*dx|0)&1023];
+       const color=q+(.092*fiber+.033*vein)*border;
+       const hue=smooth((color-.092)/.565);
+       const hot=smooth((color-.49)/.54)*thick;
+       const key=.91+.112*lit-.038*rim-shade*shade*.262+.024*fiber;
+       const red=(247+20*hue+6*lit)*key;
+       const green=(211+30*lit-56*hue-49*hot+13*rim+10*fiber+7*vein)*key;
+       const blue=(159+59*lit+11*fiber)*(1-hue)**2*key+1;
+       // Specular lobes and sharp caustics around moving concentration
+       // fronts, where the oil spills over the albumen.
+       const glint=max(0,1-((nx+.17)**2*17+(ny+.143)**2*72));
+       const strip=max(0,1-((nx-.51)**2*19+(ny+.32)**2*48));
+       const sky=max(0,1-((nx-.78)**2*34+(ny-.03)**2*4.8));
+       const ridge=max(0,1-abs(uv-.556)*21)*clamp((lit-.46)*4.5-.22*fiber);
+       const edge=max(0,1-abs(uv-.176)*36)*clamp((lit-.385)*3);
+       const glint2=glint*glint;
+       // The largest softbox reflection travels over the convex part
+       // of the oil pool. Local normals break it up as fingers pass.
+       let reflection=0;
+       if(abs(yGlass)<.186&&q>.46){
+         const u=dx+v.x-cx+.09*nx;
+         const t=yGlass+.218*u+.00192*u/(u*u+.0034)+.009*fiber+ny*.126;
+         reflection=max(0,.97-u*u*31-t*t*(1150-580*clamp(9*u)))*hue;
+       }
+       const shine=min(.99,1.82*reflection+.09*glint+1.7*glint2*glint2+strip*strip*strip*1.13+sky*sky*sky*.62+.52*rim*rim*rim+ridge*ridge*.84+edge*edge*.74);
+       const out=i*4;
+       px[out]=red+(255-red)*shine;
+       px[out+1]=green+(255-green)*shine;
+       px[out+2]=blue+(252-blue)*shine;
+       px[out+3]=aperture*clamp(a*28)*(.86+.14*thick)*255;
+     }
    }
    this.ctx.putImageData(this.frame,0,0);
+ }
+ opacityAt(x,y){
+   const i=Math.round(y*this.scale+this.h*.5)*this.w+Math.round(x*this.scale+this.w*.5);
+   return this.frame.data[i*4+3];
  }
  paint(c){
    const w=this.w/this.scale,h=this.h/this.scale;
    c.save();
-   c.shadowColor='rgba(120,60,12,.22)';c.shadowOffsetY=this.scale*.026;c.shadowBlur=this.scale*.044;
+   if(this.scale>=120){
+     c.shadowColor='rgba(120,60,12,.25)';
+     c.shadowOffsetY=this.scale*.026;c.shadowBlur=this.scale*.044;
+   }
    c.drawImage(this.canvas,-w*.5,-h*.5,w,h);
    c.restore();
  }
