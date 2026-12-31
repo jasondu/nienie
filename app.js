@@ -315,7 +315,7 @@ function hitsEgg(x,y){
 }
 function begin(id,x,y,pressure=0){
  if(!art||contacts.has(id)||contacts.size>=5)return;
- foley.unlock();
+ foley.unlock(typeof id==='number');
  const hit=mesh.local(x,y);
  if(contacts.size===0){ghosts=[];sleepTime=0;}
  const f={x,y,ax:hit.x,ay:hit.y,tx:0,ty:0,age:0,originX:x,originY:y,baseX:hit.x,baseY:hit.y,
@@ -378,7 +378,12 @@ el.addEventListener('pointerup',e=>{
 el.addEventListener('lostpointercapture',e=>end(e.pointerId,true));
 el.addEventListener('pointercancel',e=>end(e.pointerId,true));
 window.addEventListener('blur',cancelAll);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();else{previous=0;forceDraw=true;wake();}});
+function pauseGame(){cancelAll();foley.stop();}
+window.addEventListener('pagehide',pauseGame);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)pauseGame();
+ else{previous=0;forceDraw=true;wake();}
+});
 for(const e of ['gesturestart','gesturechange','gestureend','contextmenu'])play.addEventListener(e,x=>x.preventDefault(),{passive:false});
 let keyTimer;
 window.addEventListener('keydown',e=>{
@@ -571,11 +576,25 @@ function soundUI(){
  $('sound').setAttribute('aria-pressed',sound);
  $('sound').title=sound?'关闭声音':'开启声音';
 }
+const audioError='声音没能启动，点右上角的小喇叭重试';
+foley.onBlocked=()=>{
+ sound=false;
+ soundUI();
+ notice(audioError,4200);
+};
 if(!sound)foley.mute(true);
 soundUI();
 $('sound').onclick=()=>{
- sound=!sound;foley.mute(!sound);soundUI();prefs.put('sound',+sound);
- if(sound)foley.fresh();
+ sound=!sound;
+ prefs.put('sound',+sound);
+ soundUI();
+ foley.mute(!sound);
+ if(sound){
+   if($('hint').textContent===audioError){
+     clearTimeout(noticeTimer);noticeTimer=0;$('hint').textContent=lastHint;
+   }
+   foley.fresh();
+ }
 };
 $('reset').onclick=()=>{foley.unlock();fresh(flavor);};
 const guide=$('guide');
